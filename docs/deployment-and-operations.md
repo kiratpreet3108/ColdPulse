@@ -80,7 +80,7 @@ Do not assume an API Gateway ID or a Lambda ARN from an old session is still val
 
 ## 5. Terraform precautions
 
-Terraform was used for the infrastructure. During the implementation, the existing dashboard S3 bucket was removed from Terraform state management to avoid duplicate ownership while the bucket remained separately managed. Therefore, do not blindly run `terraform apply`, import resources, or recreate the S3 bucket without inspecting the current configuration and state.
+Terraform was used for the infrastructure. During the implementation, the existing dashboard S3 bucket was removed from Terraform state management to avoid duplicate ownership while the bucket remained separately managed. The checked-in Terraform files are the CloudShell snapshot and do not fully reflect manual configuration changes made to the live lab: the API CORS block currently lists POST/OPTIONS although the app calls GET endpoints, and the watchdog Lambda block sets only FRIDGE_TABLE even though the code reads INCIDENTS_TABLE and SNS_TOPIC_ARN. Those values were configured separately during deployment. Do not blindly run `terraform apply`, import resources, or recreate the S3 bucket without reconciling the live resources, current state, and this configuration.
 
 Recommended inspection sequence:
 
