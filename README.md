@@ -2,7 +2,7 @@
 
 **A serverless cloud-based vaccine cold-chain monitoring and incident response system**
 
-ColdPulse is an academic prototype that processes temperature readings from simulated vaccine refrigerators. It uses AWS managed services to store telemetry, detect sustained excursions, raise notifications, identify silent devices, and present operational data in a React dashboard.
+ColdPulse is an academic prototype that processes temperature readings from simulated vaccine refrigerators. It uses AWS managed services to store telemetry, detect sustained excursions, raise notifications, identify silent devices, and present operational data through a deployed React dashboard.
 
 The configured storage range is **2°C to 8°C**.
 
@@ -12,8 +12,21 @@ The configured storage range is **2°C to 8°C**.
 - DynamoDB tables for fridge state, readings, and incidents.
 - SNS for alert notifications.
 - EventBridge invokes the watchdog Lambda every five minutes.
-- React + Vite dashboard served by CloudFront from a private S3 bucket.
-- Terraform manages the infrastructure where the AWS Academy role permits it.
+- React + Vite dashboard hosted in a private S3 bucket and served through CloudFront Origin Access Control (OAC).
+- Terraform provisions the AWS infrastructure where the AWS Academy role permits it.
+
+## Live deployment
+
+The current AWS Academy deployment is in `us-east-1` (account `891377315656`).
+
+- **Dashboard:** https://d1zyvt9b5zjxe.cloudfront.net
+- **API base URL:** https://lg5giyf8hb.execute-api.us-east-1.amazonaws.com
+- **S3 dashboard bucket:** `coldpulse-dashboard-891377315656`
+- **CloudFront distribution:** `E2T5765J1O7L63`
+
+The React dashboard has been built, uploaded to S3, and opened through the CloudFront URL. The bucket remains private; CloudFront is granted read access by a bucket policy scoped to the distribution.
+
+These are AWS Academy lab resources. Availability depends on the lab account and its resources remaining provisioned. Verify the active account and resources after starting a new lab session.
 
 ## Repository layout
 
@@ -21,27 +34,45 @@ The configured storage range is **2°C to 8°C**.
 ColdPulse/
 ├── backend/       # API Lambda, watchdog Lambda and deployment ZIPs
 ├── simulator/     # Python simulated sensor client
-├── dashboard/     # React + Vite frontend
+├── dashboard/     # Built React + Vite dashboard source
 ├── infra/         # Terraform configuration
-└── docs/          # architecture, API, project, testing and operations guides
+├── scripts/       # Pre-demo health check
+└── docs/          # Architecture, API, project, testing and operations guides
 ```
 
-## Current AWS Academy deployment checkpoint
+## Implemented dashboard capabilities
 
-The rebuilt account is in `us-east-1`. The DynamoDB tables, ingestion/watchdog Lambda functions, SNS topic, API Gateway, EventBridge schedule, CloudFront OAC and dashboard S3 bucket have been created. Both Lambda functions reported **Active / Successful**.
+The deployed React dashboard currently displays:
+- Fridge cards and live status.
+- Summary counts for healthy, suspected, breach, stale, and open-incident states.
+- Historical temperature chart and recent readings.
+- Incident register, acknowledgement and resolution actions.
+- Daily compliance report with date selection and CSV export.
+- Demo controls for normal, spike, breach, and recovery readings.
 
-The first Terraform apply stopped because the Academy role explicitly denies the S3 Object Lock configuration read. The bucket exists, but Terraform now manages it separately from the bucket resource: the S3 bucket address must be detached from Terraform state after a secure state backup. The remaining CloudFront distribution and bucket policy/dashboard publication are pending. See [Deployment and operations](docs/deployment-and-operations.md).
+A new fridge record is created when a reading arrives with a new `fridgeId`; the current application does not have a separate fridge-registration form.
+
+## Temperature and incident behaviour
+
+- A reading within 2–8°C is treated as safe.
+- An out-of-range reading can first produce `SPIKE_SUSPECT`.
+- A confirmed sustained excursion reaching the configured five-minute threshold produces `BREACH` and creates an `OPEN` incident.
+- A safe recovery reading returns the fridge to `HEALTHY` and can automatically resolve its active incident.
+- The watchdog separately checks for stale fridges (more than ten minutes without a reading) and unresolved incidents older than 30 minutes.
+
+The dashboard's breach-test control uses a separate demonstration fridge and timestamped test readings to exercise the five-minute rule quickly. It is a classroom simulation shortcut, not a real-time sensor simulation.
 
 ## Documentation
 
-- [Project report](docs/project-report.md)
-- [Architecture](docs/architecture.md)
+- [Comprehensive project report](docs/project-report.md)
+- [Architecture and data flow](docs/architecture.md)
 - [API reference](docs/api-reference.md)
 - [Deployment and operations](docs/deployment-and-operations.md)
-- [Testing and viva](docs/testing-and-viva.md)
+- [Testing plan and viva notes](docs/testing-and-viva.md)
 - [Implementation status](docs/implementation-status.md)
+- [Live demo runbook](docs/demo-runbook.md)
 
-## Local dashboard
+## Local dashboard build
 
 ```bash
 cd dashboard
@@ -49,18 +80,37 @@ npm install
 VITE_API_URL=https://<API_ID>.execute-api.us-east-1.amazonaws.com npm run build
 ```
 
-Upload the generated `dist/` contents to the private S3 bucket only after the CloudFront distribution and its restricted bucket policy are configured.
+Upload the generated `dist/` contents to the private dashboard bucket and invalidate the CloudFront cache after a new build.
 
 ## Simulator
 
 ```bash
-python simulator/simulator.py --scenario normal --fridge FRIDGE-DEMO-001
+COLDPULSE_API_URL="https://lg5giyf8hb.execute-api.us-east-1.amazonaws.com/" \
+python3 simulator/simulator.py --scenario normal --fridge FRIDGE-DASH-001
 ```
 
-Available scenarios: `normal`, `spike`, `breach`, `recovery`, and `demo`. Set `COLDPULSE_API_URL` to override the simulator API endpoint. Use a test fridge identifier.
+Available scenarios: `normal`, `spike`, `breach`, `recovery`, `demo`, and `multi-fridge`. Use simulated/test fridge identifiers only.
 
-## Limitations and safety
+## Current validation and limitations
 
-ColdPulse is an educational prototype, not a certified medical-device monitoring product. It does not replace calibrated sensors, validated equipment, or regulated operating procedures. The current daily compliance output is sample-based rather than a continuous safe-time calculation. Full end-to-end validation is pending.
+Verified in the current lab:
+- API read endpoints and daily JSON report returned HTTP 200.
+- Dashboard loaded through CloudFront and displayed API-backed data.
+- High-temperature breach produced `BREACH`, an `OPEN` incident, and a successful SNS publish response.
+- Incident acknowledgement and recovery/resolution were exercised.
+- Daily report and CSV export were exercised.
+- Simulator requests created additional fridge records.
 
-Do not commit AWS credentials, session tokens, Terraform state, `.terraform/`, `node_modules/`, or generated build output.
+Still requiring separate validation:
+- Stale-fridge notification and incident escalation timing/deduplication.
+- Low-temperature sustained breach and notification retry/failure paths.
+- New-account SNS email receipt and full AWS lab restart recovery.
+- Larger multi-device/load tests.
+
+The daily report calculates **sample-based compliance** from recorded readings. It is not a continuous time-in-range calculation and does not currently provide MKT or longest-breach metrics.
+
+ColdPulse is an educational prototype, not a certified medical-device monitoring product. It does not replace calibrated sensors, validated equipment, or regulated operating procedures.
+
+## Configuration and repository hygiene
+
+Do not commit AWS credentials, session tokens, Terraform state, `.terraform/`, `node_modules/`, private keys, or generated build output.
