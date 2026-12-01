@@ -12,13 +12,15 @@ resource "aws_lambda_function" "coldpulse_watchdog" {
 
   environment {
     variables = {
-      FRIDGE_TABLE = aws_dynamodb_table.fridge_state.name
+      FRIDGE_TABLE    = aws_dynamodb_table.fridge_state.name
+      INCIDENTS_TABLE = aws_dynamodb_table.incidents.name
+      SNS_TOPIC_ARN   = aws_sns_topic.coldpulse_alerts.arn
     }
   }
 
   tags = {
     Project = "ColdPulse"
-    Purpose = "Detect stale fridge readings"
+    Purpose = "Detect stale fridge readings and escalate incidents"
   }
 }
 
