@@ -19,8 +19,9 @@ The following results have been observed in the current AWS Academy account:
 | Recovery / automatic resolution | Exercised |
 | Multiple fridge IDs | Simulator created additional fridge-state records |
 | Watchdog Lambda deployment | Reported Active / Successful |
+| Watchdog stale-alert path | Observed: `lastReadingTime` was `17:56:54 UTC`; `staleAlertSentAt` was `18:11:01 UTC` (about 14m07s later) |
 
-SNS publish success means the Lambda's SNS publish call succeeded; it is not, by itself, proof that a recipient inbox received the email.
+SNS publish success means the Lambda's SNS publish call succeeded; it is not, by itself, proof that a recipient inbox received the email. Similarly, the observed watchdog `staleAlertSentAt` marker is evidence that the stale-alert path was triggered, but recipient email delivery remains unverified.
 
 ## 2. Test matrix
 
@@ -38,7 +39,7 @@ Run any additional tests against controlled test fridge IDs. Record the timestam
 | Daily report JSON | Request the selected report date | Date-scoped report response | Verified |
 | CSV export | Download the daily CSV route | Valid CSV returned | Verified |
 | Multiple fridges | Send readings for more than one fridge ID | Separate fridge-state records are created | Verified by simulator/API; recheck card count in browser |
-| Stale fridge | Stop readings for more than ten minutes and allow watchdog execution | Fridge becomes STALE; notification attempted | Not yet timed/verified |
+| Stale fridge / watchdog trigger | Stop readings and allow the scheduled watchdog to execute | Stale marker is recorded after the stale threshold is crossed | Observed in a controlled test: `lastReadingTime` `17:56:54 UTC`; `staleAlertSentAt` `18:11:01 UTC` (14m07s later). Confirm the exact `STALE` status field in a full state-item export if required. |
 | Stale-alert deduplication | Leave a fridge stale over multiple watchdog runs | One stale alert for that stale period | Not yet verified |
 | Incident escalation | Leave OPEN/ACKNOWLEDGED unresolved beyond 30 minutes | Escalation marker and notification | Not yet timed/verified |
 | Escalation deduplication | Allow additional watchdog runs after escalation | No repeated escalation for the same incident | Not yet verified |
@@ -62,8 +63,10 @@ For the project demonstration, useful evidence includes:
 6. Acknowledgement and resolution actions.
 7. Daily JSON report and downloaded CSV.
 8. Multiple fridge records/cards.
-9. Watchdog code/configuration for stale detection and escalation thresholds.
-10. CloudFront dashboard URL and API route responses.
+9. Watchdog state-item evidence showing `lastReadingTime` and `staleAlertSentAt`, with the UTC timestamps visible.
+10. EventBridge schedule and Watchdog Lambda logs/configuration for the stale and escalation thresholds.
+11. CloudFront URL in the browser address bar, distribution status `Deployed`, and S3 origin/OAC evidence.
+12. S3 Block Public Access and bucket policy evidence (mask account IDs/bucket identifiers before public sharing if desired).
 
 Where possible, pair a dashboard screenshot with the corresponding API response or DynamoDB record.
 
@@ -73,7 +76,7 @@ Where possible, pair a dashboard screenshot with the corresponding API response 
 - The report scan is currently bounded to 500 records.
 - MKT and longest breach are described in the proposal but are not present in the verified report implementation.
 - A separate daily scheduled compliance computation is not confirmed as deployed; the current report is generated through API requests.
-- Stale detection, escalation, deduplication, SNS failure/retry, and low-temperature breach require separate timed/failure-path testing.
+- The stale-alert trigger has been observed through the `staleAlertSentAt` state marker. Stale-alert deduplication, greater-than-30-minute escalation, escalation deduplication, SNS failure/retry, and low-temperature breach still require separate timed/failure-path testing.
 - The deployment uses an AWS Academy lab environment and may not remain available after a lab reset or resource cleanup.
 - The API currently uses wildcard CORS and has no verified user authentication layer.
 - The application uses simulated sensor data and is not a validated clinical monitoring product.
@@ -106,7 +109,7 @@ The application stores alert markers and uses conditional DynamoDB updates so on
 
 ### What happens if a fridge stops reporting?
 
-The watchdog compares the last-seen timestamp with the current time. After more than ten minutes without a reading, it marks the fridge STALE and attempts to notify subscribers. The timed stale workflow remains a validation item.
+The watchdog compares `lastReadingTime` with the current time. After more than ten minutes without a reading, it marks the fridge STALE and attempts to notify subscribers. A controlled test recorded `lastReadingTime` at `17:56:54 UTC` and `staleAlertSentAt` at `18:11:01 UTC`, an interval of about 14 minutes 7 seconds, consistent with the threshold and five-minute schedule. The stale-alert trigger was therefore observed; duplicate suppression across later runs and delivery to the recipient inbox still need separate verification.
 
 ### What happens when a breach remains unresolved?
 
@@ -118,7 +121,7 @@ Fridge status describes the current operational state of a device (HEALTHY, SPIK
 
 ### Why S3 and CloudFront for the dashboard?
 
-The React application builds into static files. S3 stores those files, while CloudFront provides the browser-facing delivery layer. The bucket remains private and CloudFront accesses it through origin access control.
+The React application builds into static files. S3 stores those files, while CloudFront provides the browser-facing delivery layer. In the current deployment, the CloudFront distribution was observed as `Deployed`, the S3 bucket was its origin, and `https://d1zyvt9b5zjxe.cloudfront.net` opened the dashboard. The bucket remains private: all four S3 Block Public Access settings are enabled, ownership is `BucketOwnerEnforced`, and its policy grants object reads to the CloudFront distribution through origin access control.
 
 ### What does Terraform provide?
 
