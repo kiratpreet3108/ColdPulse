@@ -1,23 +1,37 @@
 # Terraform infrastructure
 
-Terraform configuration for the ColdPulse AWS resources.
+Terraform configuration captured from the ColdPulse AWS Academy project folder.
+
+## Contents
+
+- DynamoDB tables for fridge state, readings, and incidents.
+- SNS topic for temperature alerts.
+- Ingestion Lambda and API Gateway HTTP API.
+- Scheduled watchdog Lambda and EventBridge rule.
+- Private S3/CloudFront dashboard delivery.
 
 ## Prerequisites
 
 - Terraform >= 1.5
-- AWS CLI credentials for the target account/role
+- AWS CLI credentials for the target AWS Academy account/role
 - AWS region `us-east-1`
-- An existing private S3 dashboard bucket
+- Existing bucket `coldpulse-dashboard-992382545159` (managed separately in the recorded deployment)
 
-## Plan
+## Important: review before applying
 
-The dashboard bucket is intentionally treated as an existing, separately managed resource. Supply its name as a variable:
+This is the Terraform snapshot from the CloudShell archive, not a guaranteed exact representation of the final live AWS environment.
+
+Known differences requiring reconciliation:
+- `frontend.tf` allows only POST and OPTIONS in the API CORS block, while the dashboard invokes GET routes.
+- `watchdog.tf` supplies FRIDGE_TABLE only, while `watchdog.py` reads FRIDGE_TABLE, INCIDENTS_TABLE, and SNS_TOPIC_ARN.
+- The existing S3 bucket was managed separately and was removed from Terraform state during earlier work.
+
+Inspect live resources and state before planning or applying. A Terraform plan that replaces existing AWS resources must not be applied without understanding its effect.
 
 ```bash
 terraform init
-terraform plan -var="dashboard_bucket_name=<your-private-dashboard-bucket>"
+terraform state list
+terraform plan
 ```
 
-Review the plan before applying. The original AWS Academy deployment had some resources managed outside Terraform; inspect the existing state and live AWS resources before importing, replacing, or applying changes.
-
-Do not commit `terraform.tfstate`, `.terraform/`, credentials, or environment-specific secrets.
+Terraform state files, AWS credentials, session tokens, and the local `.terraform/` provider cache are deliberately not stored in this public repository.
