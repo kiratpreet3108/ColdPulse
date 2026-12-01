@@ -1,11 +1,11 @@
-# API Gateway HTTP API
+# HTTP API used by the React dashboard and the simulator.
 resource "aws_apigatewayv2_api" "coldpulse_api" {
   name          = "ColdPulse-API"
   protocol_type = "HTTP"
 
   cors_configuration {
     allow_origins = ["*"]
-    allow_methods = ["POST", "OPTIONS"]
+    allow_methods = ["GET", "POST", "OPTIONS"]
     allow_headers = ["content-type"]
   }
 
@@ -42,13 +42,33 @@ resource "aws_lambda_permission" "allow_api_gateway" {
   source_arn    = "${aws_apigatewayv2_api.coldpulse_api.execution_arn}/*/*"
 }
 
-# Existing private S3 bucket is managed separately.
-locals {
-  dashboard_bucket_name   = "coldpulse-dashboard-992382545159"
-  dashboard_bucket_domain = "coldpulse-dashboard-992382545159.s3.us-east-1.amazonaws.com"
+# S3 dashboard bucket. It remains private; CloudFront receives read access
+# through the Origin Access Control and the bucket policy below.
+resource "aws_s3_bucket" "dashboard" {
+  bucket = var.dashboard_bucket_name
+
+  tags = {
+    Project = "ColdPulse"
+    Purpose = "Static dashboard hosting"
+  }
 }
 
-# CloudFront Origin Access Control
+resource "aws_s3_bucket_ownership_controls" "dashboard" {
+  bucket = aws_s3_bucket.dashboard.id
+
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "dashboard" {
+  bucket                  = aws_s3_bucket.dashboard.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
 resource "aws_cloudfront_origin_access_control" "dashboard" {
   name                              = "ColdPulse-Dashboard-OAC"
   description                       = "Private access to ColdPulse dashboard bucket"
@@ -64,7 +84,7 @@ resource "aws_cloudfront_distribution" "dashboard" {
   price_class         = "PriceClass_100"
 
   origin {
-    domain_name              = local.dashboard_bucket_domain
+    domain_name              = aws_s3_bucket.dashboard.bucket_regional_domain_name
     origin_id                = "ColdPulseS3Origin"
     origin_access_control_id = aws_cloudfront_origin_access_control.dashboard.id
   }
@@ -107,12 +127,32 @@ resource "aws_cloudfront_distribution" "dashboard" {
   }
 }
 
+resource "aws_s3_bucket_policy" "dashboard" {
+  bucket = aws_s3_bucket.dashboard.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "AllowCloudFrontServicePrincipalReadOnly"
+      Effect    = "Allow"
+      Principal = { Service = "cloudfront.amazonaws.com" }
+      Action    = "s3:GetObject"
+      Resource  = "${aws_s3_bucket.dashboard.arn}/*"
+      Condition = {
+        StringEquals = {
+          "AWS:SourceArn" = aws_cloudfront_distribution.dashboard.arn
+        }
+      }
+    }]
+  })
+}
+
 output "api_endpoint" {
   value = aws_apigatewayv2_api.coldpulse_api.api_endpoint
 }
 
 output "dashboard_bucket" {
-  value = local.dashboard_bucket_name
+  value = aws_s3_bucket.dashboard.bucket
 }
 
 output "dashboard_url" {
