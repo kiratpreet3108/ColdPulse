@@ -5,7 +5,7 @@ resource "aws_apigatewayv2_api" "coldpulse_api" {
 
   cors_configuration {
     allow_origins = ["*"]
-    allow_methods = ["GET", "POST", "OPTIONS"]
+    allow_methods = ["POST", "OPTIONS"]
     allow_headers = ["content-type"]
   }
 
@@ -44,8 +44,8 @@ resource "aws_lambda_permission" "allow_api_gateway" {
 
 # Existing private S3 bucket is managed separately.
 locals {
-  dashboard_bucket_name   = var.dashboard_bucket_name
-  dashboard_bucket_domain = "${var.dashboard_bucket_name}.s3.us-east-1.amazonaws.com"
+  dashboard_bucket_name   = "coldpulse-dashboard-992382545159"
+  dashboard_bucket_domain = "coldpulse-dashboard-992382545159.s3.us-east-1.amazonaws.com"
 }
 
 # CloudFront Origin Access Control
