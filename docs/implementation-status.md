@@ -79,7 +79,7 @@ The Terraform source reflects the CloudShell snapshot and not every manual adjus
 - `infra/frontend.tf` configures API Gateway CORS for POST and OPTIONS, while the dashboard also calls GET routes.
 - `infra/watchdog.tf` supplies the FRIDGE_TABLE environment variable, while the watchdog source also reads INCIDENTS_TABLE and SNS_TOPIC_ARN.
 
-These values were present/configured separately in the recorded live Lambda deployment, but the checked-in Terraform snapshot needs reconciliation before it can safely reproduce the live environment. Do not apply it blindly to an existing account.
+The Terraform files have since been updated to include GET/POST/OPTIONS CORS, all three watchdog environment variables, and a private S3 bucket with CloudFront OAC access. The revised configuration is intended for a fresh lab account; run format, validate, and plan checks before applying.
 
 ## 7. Proposal goals not yet verified in the deployed version
 
