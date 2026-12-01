@@ -2,13 +2,13 @@
 
 ## 1. Base URL
 
-The deployed HTTP API base URL recorded during implementation is:
+The current deployed HTTP API base URL is:
 
 ```
-https://vax8ybkb80.execute-api.us-east-1.amazonaws.com
+https://lg5giyf8hb.execute-api.us-east-1.amazonaws.com
 ```
 
-Treat this as an environment-specific value. If API Gateway is recreated, update the frontend configuration and this document.
+The current dashboard is served at https://d1zyvt9b5zjxe.cloudfront.net. These are environment-specific values. If API Gateway or CloudFront is recreated, update the frontend configuration and this document.
 
 ## 2. Implemented routes
 
@@ -45,17 +45,15 @@ Example body:
 }
 ```
 
-The temperature field is validated by the handler. The implementation's accepted input bounds are -50°C through 100°C, while the operational safe band used for status evaluation is 2°C through 8°C.
-
-The timestamp should be supplied consistently (ISO-8601 is used by the implementation). Exact required-field and error response details should be confirmed against the current deployed handler source before building an external client.
+The handler accepts sensor values between -50°C and 100°C. The operational safe band used for status evaluation is 2°C through 8°C.
 
 ### Behaviour
 
 - A reading is stored in `ColdPulse_Readings`.
 - Latest fridge state is updated in `ColdPulse_FridgeState`.
 - Readings within 2–8°C are considered in range.
-- Out-of-range readings begin or continue breach tracking.
-- A sustained breach at the five-minute threshold can create an incident and publish an SNS alert.
+- An out-of-range reading can produce `SPIKE_SUSPECT` while the sustained duration is being evaluated.
+- A subsequent out-of-range reading that confirms at least five minutes of excursion can change the status to `BREACH`, create an incident, and attempt an SNS alert.
 - A safe reading can restore the fridge status and automatically resolve an active incident.
 
 ## 4. List fridges
@@ -64,7 +62,7 @@ The timestamp should be supplied consistently (ISO-8601 is used by the implement
 GET /fridges
 ```
 
-Returns the latest known fridge state records, including current temperature, last-seen time, and status.
+Returns latest known fridge state records, including current temperature, last-seen time, and status. A fridge state record is created when the ingestion API receives a reading with a new `fridgeId`; there is no separate fridge-registration endpoint in the current implementation.
 
 ## 5. List readings
 
@@ -72,7 +70,7 @@ Returns the latest known fridge state records, including current temperature, la
 GET /readings
 ```
 
-Returns reading history used by the dashboard and reports. The application currently bounds scans to a maximum of 500 records for its scan-based data retrieval paths.
+Returns recent reading history used by the dashboard and reports. The application currently bounds scan-based data retrieval to a maximum of 500 records.
 
 ## 6. List incidents
 
@@ -89,7 +87,7 @@ POST /incidents/{id}/acknowledge
 Content-Type: application/json
 ```
 
-The route changes an incident to ACKNOWLEDGED and records acknowledgement metadata. The exact accepted optional body fields should be checked against the current handler source before client integration.
+The route changes an incident to ACKNOWLEDGED and records acknowledgement metadata. The dashboard sends an actor field identifying the dashboard action.
 
 ## 8. Resolve an incident
 
@@ -98,7 +96,7 @@ POST /incidents/{id}/resolve
 Content-Type: application/json
 ```
 
-The route marks an incident RESOLVED and records resolution metadata. Recovery logic in the ingestion path can also auto-resolve an active incident when safe readings return.
+The route marks an incident RESOLVED and records resolution metadata. Recovery logic in the ingestion path can also automatically resolve an active incident when safe readings return.
 
 ## 9. Daily report (JSON)
 
@@ -109,16 +107,18 @@ GET /reports/daily?date=2026-12-01
 
 The optional `date` query parameter selects the report date in `YYYY-MM-DD` format. Without it, the API uses the current UTC date.
 
-Fields observed in the current report format include:
+Fields in the current report format include:
 
 - `reportDate`
+- `timezone`
 - `totalFridges`
 - `totalReadings`
 - `safeReadings`
 - `outOfRangeReadings`
-- `compliance`
+- `overallCompliancePercentage`
 - `incidentCount`
-- `fridges`: per-fridge minimum temperature, maximum temperature, and compliance information
+- `fridges`: per-fridge minimum/maximum temperature, reading counts, and compliance information
+- `incidents`: incidents recorded for the selected date
 
 The compliance percentage is based on the number of in-range readings divided by the total readings counted. It is **not** a time-weighted safe-storage percentage.
 
@@ -145,5 +145,5 @@ Before a broader deployment:
 
 - Scan-based report retrieval is bounded to 500 records in the current implementation. A larger dataset may require pagination, query-based access patterns, or pre-aggregation.
 - The daily report is generated on request; a separate daily scheduled report generator has not been verified.
-- Safe-time %, MKT, and longest-breach metrics described in the proposal are not currently part of the verified report output.
-- This reference documents the implemented route set recorded during deployment. Keep it synchronized with the Lambda source when that source is added to the repository.
+- Safe-time percentage, MKT, and longest-breach metrics described in the proposal are not currently part of the report output.
+- This reference documents the current route set recorded during deployment. Keep it synchronized with the Lambda source when that source changes.
