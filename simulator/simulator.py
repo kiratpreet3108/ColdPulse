@@ -77,7 +77,7 @@ elif args.scenario == "recovery":
 
 elif args.scenario == "multi-fridge":
     # Register three independent simulated refrigerators in FridgeState.
-    for fridge_id in ("FRIDGE-001", "FRIDGE-002", "FRIDGE-003"):
+    for fridge_id in ("FRIDGE-DASH-002", "FRIDGE-DASH-003"):
         send_reading(fridge_id, 5.0, now)
 
 elif args.scenario == "demo":
