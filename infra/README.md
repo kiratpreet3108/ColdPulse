@@ -1,47 +1,43 @@
 # Terraform infrastructure
 
-Terraform configuration for deploying the ColdPulse AWS resources in the current AWS Academy lab account.
+Terraform configuration for ColdPulse in the AWS Academy lab.
 
-## Prerequisites
+## S3 bucket management in AWS Academy
 
-- Terraform >= 1.5
-- AWS CLI credentials for the target AWS Academy account/role
-- AWS region `us-east-1`
-- The lab role `LabRole` must exist and have permissions required by the resources and Lambda functions.
+The AWS Academy role used for this deployment explicitly denies the `s3:GetBucketObjectLockConfiguration` permission required by the Terraform AWS provider's `aws_s3_bucket` read. The dashboard bucket is therefore **managed outside Terraform**. Terraform manages the CloudFront distribution and OAC, but does not create/read/delete the bucket.
 
-## Before deployment
+The bucket `coldpulse-dashboard-891377315656` already exists in the current account. Its public access block is enabled and ownership is `BucketOwnerEnforced`. Do not recreate or delete it.
 
-The default dashboard bucket is `coldpulse-dashboard-891377315656`. S3 bucket names are globally unique. If this name is unavailable, override it with another unique name.
+## Safe recovery after the partial first apply
 
-Review the AWS account first:
+The initial apply created the bucket and recorded it in Terraform state before failing on the denied Object Lock read. The current configuration no longer declares `aws_s3_bucket.dashboard`. Back up state, then detach only that bucket object from the Terraform state (this does **not** delete the bucket):
 
 ```bash
-aws sts get-caller-identity
-aws iam get-role --role-name LabRole
+cd ~/ColdPulse/infra
+terraform state pull > ~/coldpulse-state-before-s3-detach.json
+chmod 600 ~/coldpulse-state-before-s3-detach.json
+terraform state rm aws_s3_bucket.dashboard
 ```
 
-Then from this directory:
+Check the refreshed plan:
 
 ```bash
-terraform init
-terraform fmt -check
+terraform fmt -recursive
 terraform validate
-terraform plan
+terraform plan -out=coldpulse-after-s3-detach.tfplan
 ```
 
-Inspect the plan carefully. CloudFront distribution creation and propagation can take several minutes. Do not apply a plan that unexpectedly replaces or deletes resources.
+The plan must not propose destroying any existing DynamoDB, Lambda, API Gateway, SNS, EventBridge, or OAC resources. It should create the CloudFront distribution and any pending configuration updates. Review the full plan before applying.
 
-Only after a reviewed plan:
+## CloudFront and bucket policy
 
-```bash
-terraform apply
-```
+After CloudFront is created, get its distribution ARN/ID from Terraform outputs. Then add a bucket policy that allows only that CloudFront distribution (service principal, `s3:GetObject`, source ARN condition). Do not make the S3 bucket public.
 
-After apply, the bucket and CloudFront distribution exist, but the dashboard files still need to be built and uploaded (see the root README / deployment guide). The bucket is private and grants CloudFront read access using OAC.
+The bucket currently has no bucket policy. The correct CloudFront-only policy is required before the distribution can read dashboard files.
 
-## Important
+## Other notes
 
-- Terraform state is local in this setup. Keep it backed up privately and never commit it.
+- Terraform state is local. Keep the backup private and never commit it.
 - Do not run `terraform destroy` as a routine lab shutdown step.
 - Do not commit AWS credentials, session tokens, `.terraform/`, or Terraform state.
-- If AWS Academy resets/replaces the account, inspect live resources and state before continuing.
+- If AWS Academy replaces the account, inspect resources and state before continuing.
