@@ -13,14 +13,27 @@
 | Lambda `ColdPulse-Temperature-Ingestion` | Deployed | Ingestion and dashboard API routes |
 | Lambda `ColdPulse-Stale-Watchdog` | Deployed | Stale detection and escalation checks |
 | EventBridge `ColdPulse-Watchdog-Schedule` | Deployed | Every five minutes |
-| API Gateway `ColdPulse-API` | Deployed | HTTP API; current base URL recorded in API reference |
+| API Gateway `ColdPulse-API` | Deployed | HTTP API; base URL recorded in API reference |
 | Private S3 dashboard bucket | Deployed | Public access blocked |
-| CloudFront distribution | Deployed at time of last recorded check | Confirm live domain/status in AWS |
+| CloudFront distribution | Deployed at last recorded check | Confirm live domain/status in AWS |
 | React dashboard | Built and served | Dashboard observed loading and controls exercised |
 | Daily report JSON | Smoke-checked | Returns reading-count-based compliance summary |
 | Daily report CSV | Smoke-checked | CSV response confirmed |
 
-## 2. Implemented application behaviour
+## 2. Source now included in GitHub
+
+The uploaded CloudShell archive has been reviewed and the source folders have been added:
+
+- `backend/lambda_function.py` and its Terraform-referenced deployment ZIP.
+- `backend/watchdog.py` and its Terraform-referenced deployment ZIP.
+- `simulator/simulator.py`.
+- `dashboard/src/App.jsx`, styling, Vite entry files, and package manifest.
+- Terraform files under `infra/`.
+- Root and component-level README files.
+
+The simulator's default API URL was aligned with the active API URL used by the dashboard. Terraform state, credentials, build output, bytecode caches, backup versions, and temporary CloudShell command-output files were not added.
+
+## 3. Implemented application behaviour
 
 - Safe operating range is 2°C through 8°C.
 - Sustained breach threshold is five minutes.
@@ -33,7 +46,7 @@
 - SNS is used for alert notifications.
 - API includes fridge, readings, incidents, acknowledgement, resolution, and daily report routes.
 
-## 3. Smoke checks recorded
+## 4. Smoke checks recorded
 
 - Daily report JSON returned data.
 - Daily report CSV returned valid CSV content.
@@ -42,11 +55,11 @@
 - SNS email subscription was confirmed.
 - Watchdog Lambda was shown as Active/Successful after update.
 
-## 4. Pending validation
+## 5. Pending validation
 
 - Full normal-reading scenario.
 - Short transient spike does not create a confirmed incident.
-- Sustained high-temperature breach creates exactly one incident/initial alert.
+- Sustained high-temperature breach creates the intended incident/initial alert.
 - Low-temperature sustained breach.
 - Recovery and automatic incident resolution.
 - Manual acknowledgement and resolution.
@@ -59,7 +72,16 @@
 - End-to-end API/dashboard consistency.
 - Restore/redeploy after AWS Academy lab restart or cleanup.
 
-## 5. Proposal goals not yet verified in the deployed version
+## 6. Infrastructure-as-code caveat
+
+The Terraform source reflects the CloudShell snapshot and not every manual adjustment made during deployment. In the checked-in snapshot:
+
+- `infra/frontend.tf` configures API Gateway CORS for POST and OPTIONS, while the dashboard also calls GET routes.
+- `infra/watchdog.tf` supplies the FRIDGE_TABLE environment variable, while the watchdog source also reads INCIDENTS_TABLE and SNS_TOPIC_ARN.
+
+These values were present/configured separately in the recorded live Lambda deployment, but the checked-in Terraform snapshot needs reconciliation before it can safely reproduce the live environment. Do not apply it blindly to an existing account.
+
+## 7. Proposal goals not yet verified in the deployed version
 
 | Proposal item | Current evidence/status |
 |---|---|
@@ -74,8 +96,6 @@
 | Multi-fridge swarm / 50-device test | Not verified |
 | Automated end-to-end test suite | Not completed |
 
-## 6. Repository status
+## 8. Repository status
 
-The GitHub repository was empty when documentation upload began. This initial documentation commit does not yet contain the Lambda source, watchdog source, simulator, dashboard source, Terraform files, dependency manifests, or test scripts.
-
-Before making the repository the canonical project backup, add the actual application source and configuration. Exclude credentials, private contact data, Terraform state, `.terraform/`, build caches, and `node_modules/`.
+The GitHub repository now contains both documentation and the core backend, simulator, dashboard, and Terraform source. Build output, dependency folders, Terraform state, local provider cache, bytecode caches, and archived `.before-*` / `.pre-*` backup versions were excluded.
