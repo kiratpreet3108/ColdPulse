@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import "./App.css";
 
-const API_URL = "https://vax8ybkb80.execute-api.us-east-1.amazonaws.com";
+const API_URL = (import.meta.env.VITE_API_URL || "https://vax8ybkb80.execute-api.us-east-1.amazonaws.com").replace(/\\/$/, "");
 
 const STATUS_LABELS = {
   HEALTHY: "Healthy",
