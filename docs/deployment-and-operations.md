@@ -1,6 +1,6 @@
 # ColdPulse — Deployment and Operations Guide
 
-## 1. Environment
+## 1. Current environment
 
 | Setting | Value |
 |---|---|
@@ -12,14 +12,16 @@
 | Hosting | Private S3 origin + CloudFront OAC |
 | Infrastructure as Code | Terraform |
 
-AWS Academy lab resources may be reset or removed when the lab expires or is reset. Preserve source code and keep Terraform state backups private.
+The current deployed account is `891377315656`. Resource identifiers and URLs are environment-specific.
 
-## 2. Current account deployment snapshot
+## 2. Current live endpoints and resources
 
-The rebuilt lab account is `891377315656`. Resource identifiers and endpoints are environment-specific.
-
-| Resource | Name |
+| Resource | Current value |
 |---|---|
+| Dashboard | https://d1zyvt9b5zjxe.cloudfront.net |
+| API Gateway base URL | `https://lg5giyf8hb.execute-api.us-east-1.amazonaws.com` |
+| CloudFront distribution | `E2T5765J1O7L63` |
+| Dashboard bucket | `coldpulse-dashboard-891377315656` |
 | Fridge state table | `ColdPulse_FridgeState` |
 | Readings table | `ColdPulse_Readings` |
 | Incidents table | `ColdPulse_Incidents` |
@@ -27,87 +29,115 @@ The rebuilt lab account is `891377315656`. Resource identifiers and endpoints ar
 | Watchdog Lambda | `ColdPulse-Stale-Watchdog` |
 | SNS topic | `ColdPulse-Temperature-Alerts` |
 | EventBridge schedule | `ColdPulse-Watchdog-Schedule` |
-| Dashboard bucket | `coldpulse-dashboard-891377315656` |
-| API Gateway HTTP API | `ColdPulse-API` |
 
-At the partial deployment checkpoint, DynamoDB, Lambda, SNS, API Gateway, EventBridge, the OAC, and the S3 bucket had been created. The Lambda functions reported Active / Successful. CloudFront distribution creation was still pending.
+The React dashboard has been built and published to the private S3 bucket. CloudFront serves it using an origin access control arrangement. The dashboard was opened successfully and its API-backed sections were observed.
 
 ## 3. AWS Academy S3 permission workaround
 
-The AWS Academy role explicitly denies `s3:GetBucketObjectLockConfiguration`. Terraform's `aws_s3_bucket` resource attempts this read after creating the bucket, so that resource fails even though the bucket exists.
+The AWS Academy role explicitly denies `s3:GetBucketObjectLockConfiguration`. The Terraform AWS provider attempted this read when managing the S3 bucket and the first apply failed at that resource.
 
-The dashboard bucket is managed outside Terraform. The bucket was confirmed to exist, with all S3 Block Public Access controls enabled and `BucketOwnerEnforced` ownership. The bucket policy check returned `NoSuchBucketPolicy`, meaning no bucket policy had yet been attached.
+The workaround used in this deployment:
+- Create and configure the private S3 bucket using AWS CLI.
+- Keep all four S3 Block Public Access controls enabled.
+- Use `BucketOwnerEnforced` object ownership.
+- Keep the bucket outside Terraform state.
+- Let Terraform manage CloudFront and its OAC.
+- Attach a bucket policy granting `s3:GetObject` to the CloudFront service principal only when the request's `AWS:SourceArn` matches the distribution ARN.
 
-The Terraform configuration therefore keeps the bucket outside Terraform and manages CloudFront separately. When recovering from the partial initial apply, first back up the Terraform state, then detach only the bucket address:
+The bucket policy is now configured. Do not make the bucket public to troubleshoot a CloudFront issue.
+
+The Terraform state backup was stored outside the repository. The bucket address was detached from state using `terraform state rm aws_s3_bucket.dashboard`; this operation did not delete the bucket.
+
+## 4. Normal startup after a lab session ends
+
+When starting the next session:
+
+1. Start the AWS Academy Learner Lab and wait for the AWS indicator to turn green.
+2. Use region `us-east-1`.
+3. Open CloudShell.
+4. If the project folder is present, run:
 
 ```bash
-cd ~/ColdPulse/infra
-terraform state pull > ~/coldpulse-state-before-s3-detach.json
-chmod 600 ~/coldpulse-state-before-s3-detach.json
-terraform state rm aws_s3_bucket.dashboard
+cd ~/ColdPulse
+bash scripts/pre-demo-check.sh
 ```
 
-This removes the bucket from Terraform state only; it does not delete the physical S3 bucket. Review the next plan before applying and confirm that no working backend resources are scheduled for destruction.
+5. If the project folder is absent, clone it:
 
-After CloudFront is created, attach a bucket policy allowing `s3:GetObject` only to the CloudFront service principal with the distribution ARN as `AWS:SourceArn`. Keep public access blocked.
+```bash
+git clone https://github.com/kiratpreet3108/ColdPulse.git
+cd ~/ColdPulse
+bash scripts/pre-demo-check.sh
+```
 
-## 4. Dashboard build and deployment
+The pre-demo script checks the expected account ID, DynamoDB tables, Lambda status, API Gateway, S3 bucket, CloudFront distribution, and read-only API routes. If the account ID differs from `891377315656` or resources are missing, stop and inspect before attempting any deployment.
 
-From the project root:
+For a normal presentation, do **not** rerun `terraform apply`, `npm install`, the dashboard build, S3 sync, or CloudFront invalidation when the resources and site are already available.
+
+## 5. Dashboard build and publishing (only when the source changes)
+
+The dashboard source is already implemented in `dashboard/`. A new production build is needed only after frontend source/configuration changes.
 
 ```bash
 cd ~/ColdPulse/dashboard
-npm install
-VITE_API_URL="$(cd ../infra && terraform output -raw api_endpoint)" npm run build
+npm install --include=optional --no-audit --no-fund
+VITE_API_URL="https://lg5giyf8hb.execute-api.us-east-1.amazonaws.com" npm run build
 ```
 
-Deploy the build to the existing private bucket:
+Upload the generated files to the private bucket:
 
 ```bash
-aws s3 sync dist/ s3://coldpulse-dashboard-891377315656
+aws s3 sync dist/ s3://coldpulse-dashboard-891377315656/
 ```
 
-After the CloudFront distribution exists and the private bucket policy has been applied, invalidate the distribution cache:
+Invalidate the CloudFront cache:
 
 ```bash
 aws cloudfront create-invalidation \
-  --distribution-id <CLOUDFRONT_DISTRIBUTION_ID> \
+  --distribution-id E2T5765J1O7L63 \
   --paths "/*"
 ```
 
-Do not guess the distribution ID or domain. Read them from `terraform output` or the CloudFront console.
+Wait for the invalidation to complete, then hard-refresh the browser.
 
-## 5. Backend checks
-
-Check the current account and region before deployments:
+## 6. API smoke checks
 
 ```bash
-aws sts get-caller-identity
-aws dynamodb list-tables --region us-east-1
-aws lambda list-functions --region us-east-1
+API_URL="https://lg5giyf8hb.execute-api.us-east-1.amazonaws.com"
+curl -i "$API_URL/fridges"
+curl -i "$API_URL/readings"
+curl -i "$API_URL/incidents"
+curl -i "$API_URL/reports/daily"
 ```
 
-The ingestion Lambda serves the reading API and dashboard read/report routes. The watchdog is invoked by EventBridge every five minutes.
+The current ingestion route is `POST /`. The API also exposes incident acknowledgement/resolution and daily JSON/CSV report routes.
 
-## 6. Terraform precautions
+## 7. Simulator and demonstration
 
-The first apply partially created resources, then stopped when the provider read S3 Object Lock configuration. Terraform state contains the successful resources and the bucket address. Do not discard the state or re-run apply without first detaching the bucket resource as documented above.
-
-Before apply:
+Use test fridge identifiers only. Examples:
 
 ```bash
-cd ~/ColdPulse/infra
-terraform fmt -recursive
-terraform validate
-terraform plan -out=coldpulse-reviewed.tfplan
+cd ~/ColdPulse
+
+COLDPULSE_API_URL="https://lg5giyf8hb.execute-api.us-east-1.amazonaws.com/" \
+python3 simulator/simulator.py --scenario multi-fridge
+
+COLDPULSE_API_URL="https://lg5giyf8hb.execute-api.us-east-1.amazonaws.com/" \
+python3 simulator/simulator.py --scenario breach --fridge FRIDGE-DEMO-001
 ```
 
-Inspect the full plan. Never accept unexpected destroy/replacement actions. Do not run `terraform destroy` as a lab shutdown step.
+The breach simulation uses timestamped readings to exercise the five-minute sustained-breach condition quickly. It is for a controlled demonstration, not a substitute for real sensor cadence.
 
-## 7. SNS notifications
+## 8. Terraform precautions
 
-The SNS topic is `ColdPulse-Temperature-Alerts`. An email subscription was confirmed in the original lab, but the subscription in this new AWS account must be checked and confirmed separately.
+Terraform state is local to the CloudShell project in this setup. Keep state backups private and outside GitHub. Do not run `terraform destroy` as a lab shutdown step. Do not run `terraform apply` merely to start a presentation session.
 
-## 8. Repository hygiene
+If infrastructure changes are required, inspect the current account and state first, back up the state, run `terraform fmt`, `terraform validate`, and `terraform plan`, then review the plan for unexpected replacement or deletion actions before applying.
 
-Do not commit AWS credentials, session tokens, Terraform state, `.terraform/`, `node_modules/`, or build output. Keep state backups outside GitHub and protected.
+## 9. SNS notifications
+
+The SNS topic is `ColdPulse-Temperature-Alerts`. A confirmed email subscription was observed in the original deployment. The current rebuilt account's incident Lambda returned `alertSent: true` during the breach simulation, confirming that the publish call succeeded; verify recipient email delivery separately if it will be shown in the presentation.
+
+## 10. Repository hygiene
+
+Do not commit AWS credentials, session tokens, Terraform state, `.terraform/`, `node_modules/`, private keys, or generated build output. Keep Terraform state backups private.
