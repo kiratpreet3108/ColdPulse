@@ -183,12 +183,12 @@ See [Testing plan and viva notes](testing-and-viva.md).
 6. No complete identity/authentication layer for dashboard users has been verified.
 7. SNS email delivery depends on subscription confirmation and provider delivery; SMS delivery has not been verified.
 8. AWS Academy lab resources may be removed when the lab expires or is reset.
-9. The current repository contains documentation only; the source code and Terraform files still need to be added.
+9. The repository now contains the core source and Terraform snapshot, but the checked-in Terraform does not fully match some manual adjustments made in the live AWS lab.
 10. The system is an educational prototype, not a certified or validated medical product.
 
 ## 15. Next work recommended
 
-1. Add the actual backend, watchdog, simulator, dashboard, and Terraform source to this repository, excluding secrets and state files.
+1. Keep the backend, watchdog, simulator, dashboard, and Terraform source in the repository synchronized with the files used for live deployment.
 2. Run the scenario checklist in [Testing plan and viva notes](testing-and-viva.md).
 3. Record test evidence: API response, DynamoDB state, incident lifecycle, SNS notification, and dashboard result.
 4. Confirm deployed DynamoDB key schemas and Terraform state ownership before further infrastructure changes.
