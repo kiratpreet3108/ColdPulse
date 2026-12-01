@@ -56,7 +56,7 @@ The current AWS Academy deployment is in `us-east-1`, account `891377315656`.
 - **CloudFront distribution:** `E2T5765J1O7L63`
 - **S3 dashboard bucket:** `coldpulse-dashboard-891377315656`
 
-The dashboard is implemented, built, uploaded to the private S3 bucket, and served through CloudFront OAC. The browser loads the React app from CloudFront and then makes API requests to API Gateway. The bucket is not public.
+The dashboard is implemented, built, uploaded to the private S3 bucket, and served through CloudFront OAC. The distribution was observed in the `Deployed` state, its origin was the dashboard S3 bucket, and the CloudFront URL opened the dashboard. The bucket has all four S3 Block Public Access settings enabled, `BucketOwnerEnforced` ownership, and a bucket policy scoped to the CloudFront distribution. The browser loads the React app from CloudFront and then makes API requests to API Gateway. The bucket is not public.
 
 ## 4. Service responsibilities
 
@@ -64,7 +64,7 @@ The dashboard is implemented, built, uploaded to the private S3 bucket, and serv
 |---|---|
 | API Gateway | Exposes HTTPS endpoints for readings and dashboard data |
 | Ingestion Lambda | Validates input, persists readings, calculates fridge state, creates/resolves incidents, handles API requests |
-| FridgeState table | Latest reading, heartbeat/status, breach tracking, active incident and alert markers |
+| FridgeState table | Latest reading, heartbeat/status, breach tracking, active incident and alert markers; observed attributes include `lastReadingTime`, `temperature`, `breachStartTime`, and `staleAlertSentAt` |
 | Readings table | Historical telemetry with TTL |
 | Incidents table | Incident lifecycle and alert/escalation metadata |
 | SNS topic | Notification fan-out to configured subscribers |
@@ -118,7 +118,7 @@ sequenceDiagram
     participant N as SNS
 
     E->>W: Invoke every 5 minutes
-    W->>F: Inspect lastSeen values
+    W->>F: Inspect lastReadingTime values
     opt No reading for more than 10 minutes
         W->>F: Mark STALE and claim stale alert marker
         W->>N: Publish stale-device notification
@@ -130,7 +130,7 @@ sequenceDiagram
     end
 ```
 
-Conditional state updates and stored markers reduce duplicate alerts. A failed SNS publish is intended to release its marker so a future watchdog run can retry. Timed stale/escalation and retry-path testing remain validation items.
+Conditional state updates and stored markers reduce duplicate alerts. A failed SNS publish is intended to release its marker so a future watchdog run can retry. In a watchdog test, the fridge state's `lastReadingTime` was `17:56:54 UTC` and `staleAlertSentAt` was `18:11:01 UTC`, an elapsed interval of approximately 14 minutes 7 seconds. This is consistent with the configured greater-than-10-minute stale threshold and five-minute schedule, and is evidence that the stale-alert path was triggered. It does not prove that an email reached the recipient inbox. Deduplication across repeated watchdog runs, the greater-than-30-minute escalation path, and the SNS failure/retry path still require separate validation.
 
 ## 7. Dashboard data flow
 
@@ -165,7 +165,7 @@ Incident status is tracked separately:
 | `ColdPulse_Readings` | Historical temperature telemetry | 90-day TTL configured |
 | `ColdPulse_Incidents` | Confirmed incident records | Retained for incident review; no TTL documented here |
 
-The key schema should be checked against the live DynamoDB table definitions before changing code or writing migration scripts. This document intentionally avoids asserting unverified partition/sort key definitions.
+The live fridge-state records observed during testing included `lastReadingTime`, `temperature`, `breachStartTime`, and `staleAlertSentAt`. These are observed item attributes, not a complete statement of every table attribute. The key schema should be checked against the live DynamoDB table definitions before changing code or writing migration scripts. This document intentionally avoids asserting unverified partition/sort key definitions.
 
 ## 10. Important architecture boundaries
 
