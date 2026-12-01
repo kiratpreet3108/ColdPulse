@@ -80,7 +80,7 @@ COLDPULSE_API_URL="https://lg5giyf8hb.execute-api.us-east-1.amazonaws.com/" \
 python3 simulator/simulator.py --scenario multi-fridge
 ```
 
-This sends one normal reading for each of `FRIDGE-001`, `FRIDGE-002`, and `FRIDGE-003`. The dashboard should show separate cards after its automatic refresh (about ten seconds) or a manual refresh.
+This sends one normal reading for each of `FRIDGE-DASH-002` and `FRIDGE-DASH-003`. Since the current deployment already has `FRIDGE-DASH-001`, the dashboard should then show three separate fridge cards after its automatic refresh (about ten seconds) or a manual refresh.
 
 ### C. Show a short spike (no incident yet)
 
