@@ -2,14 +2,14 @@
 
 ## 1. Architecture overview
 
-ColdPulse has six logical layers:
+ColdPulse has six implemented logical layers:
 
 1. **Device/simulator layer** — simulated fridges generate timestamped temperature readings.
 2. **API and ingestion layer** — API Gateway receives requests and invokes the ingestion Lambda.
 3. **Persistence layer** — DynamoDB stores current state, historical readings, and incident records.
 4. **Alerting and automation layer** — SNS delivers notifications; EventBridge invokes the watchdog Lambda.
-5. **Dashboard layer** — React reads the API and presents operational information.
-6. **Infrastructure layer** — Terraform manages AWS resources where configured.
+5. **Dashboard layer** — the implemented React application reads the API and presents operational information.
+6. **Infrastructure layer** — Terraform manages AWS resources where configured; the dashboard S3 bucket is managed separately because of an AWS Academy policy restriction.
 
 ## 2. Current deployed flow
 
@@ -26,7 +26,7 @@ flowchart TD
     Watchdog["Lambda: ColdPulse-Stale-Watchdog"]
     Bucket["Private S3 dashboard bucket"]
     CDN["CloudFront distribution + OAC"]
-    React["React dashboard"]
+    React["Deployed React dashboard"]
 
     Device -->|"POST /"| API
     API --> Ingest
@@ -47,7 +47,18 @@ flowchart TD
 
 The report endpoints are served by the ingestion Lambda/API. A separate scheduled daily-report Lambda was part of the proposal, but has not been verified as deployed.
 
-## 3. Service responsibilities
+## 3. Current live deployment
+
+The current AWS Academy deployment is in `us-east-1`, account `891377315656`.
+
+- **React dashboard:** https://d1zyvt9b5zjxe.cloudfront.net
+- **API base URL:** `https://lg5giyf8hb.execute-api.us-east-1.amazonaws.com`
+- **CloudFront distribution:** `E2T5765J1O7L63`
+- **S3 dashboard bucket:** `coldpulse-dashboard-891377315656`
+
+The dashboard is implemented, built, uploaded to the private S3 bucket, and served through CloudFront OAC. The browser loads the React app from CloudFront and then makes API requests to API Gateway. The bucket is not public.
+
+## 4. Service responsibilities
 
 | Component | Responsibility |
 |---|---|
@@ -59,11 +70,12 @@ The report endpoints are served by the ingestion Lambda/API. A separate schedule
 | SNS topic | Notification fan-out to configured subscribers |
 | EventBridge | Periodically invokes watchdog |
 | Watchdog Lambda | Detects silent fridges and escalates unresolved incidents |
-| S3 | Stores static frontend build |
-| CloudFront | Public delivery endpoint for frontend while AWS resources remain available |
-| Terraform | Infrastructure-as-code definitions and state |
+| S3 | Stores the production React dashboard files privately |
+| CloudFront | Browser-facing delivery endpoint for the dashboard while AWS resources remain available |
+| Terraform | Infrastructure-as-code definitions for managed resources |
+| React + Vite | Implemented and deployed browser dashboard |
 
-## 4. Reading ingestion sequence
+## 5. Reading ingestion sequence
 
 ```mermaid
 sequenceDiagram
@@ -95,7 +107,7 @@ sequenceDiagram
 
 The current route is `POST /`. The earlier project proposal used `POST /readings`; use the implemented route unless the API is deliberately changed.
 
-## 5. Watchdog sequence
+## 6. Watchdog sequence
 
 ```mermaid
 sequenceDiagram
@@ -118,15 +130,17 @@ sequenceDiagram
     end
 ```
 
-Conditional state updates and stored markers reduce duplicate alerts. A failed SNS publish is intended to release its marker so a future watchdog run can retry.
+Conditional state updates and stored markers reduce duplicate alerts. A failed SNS publish is intended to release its marker so a future watchdog run can retry. Timed stale/escalation and retry-path testing remain validation items.
 
-## 6. Dashboard data flow
+## 7. Dashboard data flow
 
-The React application is built as static files. The files are stored in a private S3 bucket. CloudFront accesses the origin using an origin access control configuration. The browser loads the app from CloudFront and then makes API requests to API Gateway.
+The React dashboard is a completed, deployed static application. Vite builds the source in `dashboard/` into production files in `dist/`. Those files are stored in a private S3 bucket. CloudFront accesses the origin using an origin access control configuration. The browser loads the app from CloudFront and then makes API requests to API Gateway.
+
+The dashboard currently displays fridge status, historical temperature data, recent readings, incidents, acknowledgement/resolution actions, daily report data, and CSV export. The dashboard's controlled breach-test button sends timestamped readings to demonstrate the sustained-breach incident workflow.
 
 The S3 bucket should not be made public merely to make the website work. The intended access path is browser → CloudFront → private S3 origin.
 
-## 7. Temperature and status model
+## 8. Temperature and status model
 
 | Fridge status | Meaning |
 |---|---|
@@ -143,7 +157,7 @@ Incident status is tracked separately:
 | ACKNOWLEDGED | Staff member has acknowledged the incident |
 | RESOLVED | Incident has been closed, either by a staff action or recovery logic |
 
-## 8. Data model overview
+## 9. Data model overview
 
 | Table | Purpose | Retention / notes |
 |---|---|---|
@@ -153,10 +167,11 @@ Incident status is tracked separately:
 
 The key schema should be checked against the live DynamoDB table definitions before changing code or writing migration scripts. This document intentionally avoids asserting unverified partition/sort key definitions.
 
-## 9. Important architecture boundaries
+## 10. Important architecture boundaries
 
 - The Python simulator represents sensors; no physical sensor integration is asserted.
-- SNS email subscription confirmation was observed. SMS delivery is not verified.
+- SNS publish succeeded during the confirmed high-temperature breach demo. Delivery to a recipient inbox in the rebuilt account should be verified separately.
 - The daily report is currently calculated on request through API routes. A scheduled daily aggregation pipeline and dedicated compliance table are design targets, not confirmed deployed components.
+- The daily compliance percentage is based on counted readings, not a continuous safe-time calculation; MKT and longest-breach measures are not currently calculated.
 - API CORS currently includes wildcard origin access. CORS is a browser policy, not authentication.
 - The AWS Academy lab environment is temporary; infrastructure availability depends on the lab and the resources remaining provisioned.
