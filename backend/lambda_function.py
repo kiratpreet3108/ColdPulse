@@ -404,126 +404,106 @@ def handler(event, context):
 
             # Close an active incident when safe readings resume.
             if old_incident_id:
-                active = incidents.get_item(
+                incidents.update_item(
                     Key={"incidentId": old_incident_id},
-                    ConsistentRead=True
-                ).get("Item")
+                    UpdateExpression="SET #s = :closed, resolvedAt = :resolved",
+                    ExpressionAttributeNames={"#s": "status"},
+                    ExpressionAttributeValues={
+                        ":closed": "RESOLVED",
+                        ":resolved": timestamp_text
+                    }
+                )
 
-                if active and active.get("status") in ("OPEN", "ACKNOWLEDGED"):
-                    incidents.update_item(
-                        Key={"incidentId": old_incident_id},
-                        UpdateExpression=(
-                            "SET #s = :resolved, resolvedAt = :time, "
-                            "resolvedBy = :actor"
-                        ),
-                        ConditionExpression="#s IN (:open, :ack)",
-                        ExpressionAttributeNames={"#s": "status"},
-                        ExpressionAttributeValues={
-                            ":resolved": "RESOLVED",
-                            ":time": timestamp_text,
-                            ":actor": "automatic-recovery",
-                            ":open": "OPEN",
-                            ":ack": "ACKNOWLEDGED"
-                        }
-                    )
-
-            incident_id = None
             breach_start = None
+            incident_id = None
 
         else:
-            breach_start = old_breach_start or timestamp_text
-            start_dt = parse_timestamp(breach_start)
-            elapsed = (timestamp - start_dt).total_seconds()
+            # Start or continue the suspected breach period.
+            if not old_breach_start:
+                breach_start = timestamp_text
+
+            start_time = parse_timestamp(breach_start)
+            elapsed = (timestamp - start_time).total_seconds()
 
             if elapsed >= BREACH_SECONDS:
                 status = "BREACH"
 
                 if not old_incident_id:
                     incident_id = (
-                        f"{fridge_id}#"
-                        f"{timestamp.strftime('%Y%m%dT%H%M%S')}"
+                        f"{fridge_id}#{start_time.strftime('%Y%m%dT%H%M%S')}"
                     )
-
-                    incident_item = {
-                        "incidentId": incident_id,
-                        "fridgeId": fridge_id,
-                        "severity": "CRITICAL",
-                        "status": "OPEN",
-                        "createdAt": timestamp_text,
-                        "startedAt": breach_start,
-                        "temperature": Decimal(str(temperature)),
-                        "description": (
-                            f"Temperature has been outside the safe range "
-                            f"of {MIN_TEMP}°C to {MAX_TEMP}°C for at least "
-                            f"{BREACH_SECONDS // 60} minutes."
-                        )
-                    }
 
                     try:
                         incidents.put_item(
-                            Item=incident_item,
+                            Item={
+                                "incidentId": incident_id,
+                                "fridgeId": fridge_id,
+                                "status": "OPEN",
+                                "severity": "CRITICAL",
+                                "temperature": Decimal(str(temperature)),
+                                "startedAt": breach_start,
+                                "createdAt": timestamp_text
+                            },
                             ConditionExpression="attribute_not_exists(incidentId)"
                         )
                         incident_created = True
+
                     except ClientError as exc:
                         if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
                             raise
+                        incident_created = False
 
-                    # Publish once for the new incident; persist marker first.
+                    # Publish only when this invocation created the incident.
                     if incident_created and SNS_TOPIC_ARN:
-                        try:
-                            incidents.update_item(
-                                Key={"incidentId": incident_id},
-                                UpdateExpression="SET alertSentAt = :time",
-                                ConditionExpression="attribute_not_exists(alertSentAt)",
-                                ExpressionAttributeValues={":time": timestamp_text}
+                        sns.publish(
+                            TopicArn=SNS_TOPIC_ARN,
+                            Subject=f"ColdPulse BREACH: {fridge_id}",
+                            Message=(
+                                f"Fridge {fridge_id} has been outside the "
+                                f"safe range for at least 5 minutes. "
+                                f"Current temperature: {temperature} C."
                             )
-                            sns.publish(
-                                TopicArn=SNS_TOPIC_ARN,
-                                Subject=f"ColdPulse BREACH: {fridge_id}",
-                                Message=(
-                                    f"Fridge {fridge_id} is at {temperature}°C. "
-                                    f"Safe range: {MIN_TEMP}°C–{MAX_TEMP}°C. "
-                                    f"Breach start: {breach_start}."
-                                )
-                            )
-                            alert_sent = True
-                        except Exception:
-                            incidents.update_item(
-                                Key={"incidentId": incident_id},
-                                UpdateExpression="REMOVE alertSentAt"
-                            )
-                            raise
+                        )
+                        alert_sent = True
+
             else:
                 status = "SPIKE_SUSPECT"
 
-        fridge_item = {
+        # Update the latest state for this fridge.
+        state_item = {
             "fridgeId": fridge_id,
-            "currentTemperature": Decimal(str(temperature)),
-            "lastReadingTime": timestamp_text,
-            "lastSeen": timestamp_text,
+            "temperature": Decimal(str(temperature)),
             "status": status,
-            "breachStartTime": breach_start,
-            "incidentId": incident_id,
-            "updatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            "lastReadingTime": timestamp_text
         }
 
-        fridges.put_item(Item=fridge_item)
+        if breach_start:
+            state_item["breachStartTime"] = breach_start
+        if incident_id:
+            state_item["incidentId"] = incident_id
+
+        fridges.put_item(Item=state_item)
 
         return response(200, {
-            "message": "Reading received",
+            "message": "Reading processed",
             "fridgeId": fridge_id,
             "temperature": temperature,
             "status": status,
             "incidentId": incident_id,
             "incidentCreated": incident_created,
-            "alertSent": alert_sent
+            "alertSent": alert_sent,
+            "breachDurationSeconds": (
+                max(0, int((timestamp - parse_timestamp(breach_start)).total_seconds()))
+                if breach_start else 0
+            )
         })
 
-    except KeyError as exc:
-        return response(400, {"error": f"Missing required field: {exc.args[0]}"})
-    except (TypeError, ValueError, json.JSONDecodeError) as exc:
-        return response(400, {"error": f"Invalid request: {str(exc)}"})
+    except (KeyError, ValueError, TypeError) as exc:
+        return response(400, {"error": f"Invalid reading: {str(exc)}"})
     except Exception as exc:
-        print(f"ColdPulse handler error: {exc}")
-        return response(500, {"error": "Internal server error"})
+        print(f"Processing error: {str(exc)}")
+        return response(500, {"error": "Internal processing error"})
+
+
+# AWS Lambda entry point
+lambda_handler = handler
