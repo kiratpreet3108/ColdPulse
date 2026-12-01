@@ -199,17 +199,43 @@ function App() {
       } else if (type === "spike") {
         result = await sendReading("FRIDGE-DASH-001", 10);
       } else {
-        const oldTime = new Date(Date.now() - 6 * 60 * 1000).toISOString();
-        result = await sendReading("FRIDGE-DASH-001", 10.5, oldTime);
+        // A single high reading only creates SPIKE_SUSPECT. For a classroom
+        // demo, send a safe reset, then two out-of-range readings whose
+        // timestamps are six minutes apart to exercise the 5-minute rule.
+        const fridgeId = "FRIDGE-DEMO-001";
+        const demoNow = Date.now();
+
+        setMessage("Preparing demo fridge and simulating a sustained excursion...");
+        await sendReading(
+          fridgeId,
+          5,
+          new Date(demoNow - 7 * 60 * 1000).toISOString()
+        );
+        await sendReading(
+          fridgeId,
+          10,
+          new Date(demoNow - 6 * 60 * 1000).toISOString()
+        );
+        result = await sendReading(
+          fridgeId,
+          10.5,
+          new Date(demoNow).toISOString()
+        );
       }
-      setMessage(`AWS processed reading: ${result.status}`);
+
+      if (type === "breach") {
+        setMessage(
+          `Sustained breach result: ${result.status}. Incident created: ${result.incidentCreated ? "YES" : "NO"}. Check Incident Management.`
+        );
+      } else {
+        setMessage(`AWS processed reading: ${result.status}`);
+      }
     } catch (error) {
       setMessage(`Request failed: ${error.message}`);
     } finally {
       setLoading(false);
     }
   }
-
 
   async function updateIncident(incidentId, action) {
     setLoading(true);
